@@ -1,24 +1,30 @@
 """
-Excel Data -> AI Prompt (step 2 of the pipeline).
+Excel Data -> AI Prompt.
 
-Turns a structured Lead (Name, Service, Budget, City) into the prompt the AI
-calling agent actually uses on the call: a system prompt with full context,
-an opening line personalised with the lead's name/service/city, and a set of
-relevant follow-up questions instead of one generic script for every lead.
+Turns a structured Lead (Name, Service, Budget, City, Company, Remarks) and
+optional Campaign agent script into the prompt the AI calling agent uses on
+the call: a system prompt with full context, a personalised opening line, and
+relevant qualifying questions instead of one generic script for every lead.
 """
 
 from __future__ import annotations
 
-from .schemas import AIPromptPreview, Lead
+from typing import Optional
 
-# Service-specific qualifying questions. Falls back to GENERIC_QUESTIONS
-# when the lead's service does not match a known key (substring match).
+from .schemas import AIPromptPreview, Campaign, Lead
+
 SERVICE_QUESTIONS: dict[str, list[str]] = {
     "website development": [
         "Do you already have a domain and hosting, or should we include that?",
         "Is this a new website or a redesign of an existing one?",
         "How many pages or key sections do you expect (Home, About, Services, etc.)?",
         "Do you need e-commerce / online payment functionality?",
+        "What's your ideal timeline to go live?",
+    ],
+    "website": [
+        "Do you already have a domain and hosting, or should we include that?",
+        "Is this a new website or a redesign of an existing one?",
+        "Do you need an admin panel or e-commerce features?",
         "What's your ideal timeline to go live?",
     ],
     "mobile app development": [
@@ -61,37 +67,44 @@ def _questions_for_service(service: str | None) -> list[str]:
     return GENERIC_QUESTIONS
 
 
-def build_prompt(lead: Lead) -> AIPromptPreview:
-    """Build the structured AI prompt for a single lead.
-
-    This is what turns a plain Excel row into relevant, lead-specific
-    questions instead of the same generic script for every call.
-    """
+def build_prompt(lead: Lead, campaign: Optional[Campaign] = None) -> AIPromptPreview:
+    """Build the structured AI prompt for a single lead."""
 
     service = lead.service or "our services"
     city = f" in {lead.city}" if lead.city else ""
+    company = f" from {lead.company}" if lead.company else ""
     budget_line = f" They mentioned a budget of {lead.budget}." if lead.budget else ""
+    remarks_line = f" Previous remarks: {lead.remarks}." if lead.remarks else ""
+    campaign_script = (
+        f" Additional campaign instructions: {campaign.ai_agent_script.strip()}"
+        if campaign and campaign.ai_agent_script and campaign.ai_agent_script.strip()
+        else ""
+    )
 
     context = {
         "lead_name": lead.name,
+        "company": lead.company,
         "service": lead.service,
         "budget": lead.budget,
         "location": lead.city,
+        "email": lead.email,
+        "remarks": lead.remarks,
+        "campaign_name": campaign.name if campaign else None,
     }
 
     system_prompt = (
-        "You are a polite, professional sales representative for Sofzenix making an "
-        f"outbound call to {lead.name}, a lead who enquired about {service}{city}."
-        f"{budget_line} Speak naturally, listen actively, do not read questions "
-        "verbatim like a script, and adapt based on the lead's responses. "
-        "Your goal is to qualify interest, answer basic questions, and either "
-        "book a follow-up call, schedule an appointment, or politely close the "
-        "lead if they are not interested."
+        "You are a polite, professional AI voice assistant from Sofzenix making an "
+        f"outbound call to {lead.name}{company}, a lead who enquired about {service}{city}."
+        f"{budget_line}{remarks_line}{campaign_script} "
+        "Speak naturally, listen actively, do not read questions verbatim like a script, "
+        "and adapt based on the lead's responses. Your goal is to qualify requirement, "
+        "budget, timeline, and interest, and either book a follow-up call, schedule an "
+        "appointment, or politely close the lead if they are not interested or ask to opt out."
     )
 
     opening_line = (
-        f"Hi {lead.name}, this is calling from Sofzenix regarding your enquiry "
-        f"for {service}{city}. Do you have a couple of minutes to talk?"
+        f"Hello {lead.name}, this is the AI assistant from Sofzenix. "
+        f"We received your enquiry regarding {service}. Is this a convenient time to speak?"
     )
 
     return AIPromptPreview(
