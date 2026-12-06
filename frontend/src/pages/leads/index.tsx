@@ -128,7 +128,12 @@ export default function LeadsDashboardPage() {
   }, [campaignParam]);
 
   useEffect(() => {
-    refresh().catch((err) => console.error(err));
+    refresh().catch((err) => {
+      console.error(err);
+      setBannerMessage(
+        "Cannot reach the AI backend at http://localhost:8000. Start it with: cd ai && .venv/bin/uvicorn main:app --reload --port 8000"
+      );
+    });
     const interval = setInterval(() => refresh().catch(() => {}), 5000);
     return () => clearInterval(interval);
   }, [refresh]);
@@ -195,7 +200,9 @@ export default function LeadsDashboardPage() {
       setBannerMessage(
         res.skipped_reason
           ? res.skipped_reason
-          : `Queue processed ${res.processed} call(s) automatically.`
+          : res.processed === 0
+            ? "No pending leads in the calling queue — upload an Excel sheet first."
+            : `Queue processed ${res.processed} call(s) automatically.`
       );
       await refresh();
     } catch (err) {
@@ -246,6 +253,9 @@ export default function LeadsDashboardPage() {
     }
   };
 
+  const pendingQueueCount = queue.filter(
+    (q) => q.queue_state === "READY" || q.queue_state.includes("SCHEDULED")
+  ).length;
   const resultByLeadId = new Map(results.map((r) => [r.lead_id, r]));
   const filteredLeads = statusFilter
     ? leads.filter((l) => (resultByLeadId.get(l.id)?.call_status || l.call_status) === statusFilter)
@@ -301,9 +311,10 @@ export default function LeadsDashboardPage() {
             <button
               onClick={handleRunQueue}
               disabled={runningQueue}
+              title="Run up to 5 pending calls from the queue"
               className="bg-indigo-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition"
             >
-              {runningQueue ? "Running…" : "Run Queue (5)"}
+              {runningQueue ? "Running…" : `Run Queue (${pendingQueueCount})`}
             </button>
 
             <a
